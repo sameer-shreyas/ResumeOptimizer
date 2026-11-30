@@ -37,42 +37,33 @@ public class AnalysisService : IAnalysisService
         {
             _logger.LogInformation("Starting analysis for session: {SessionId}", fileData.SessionId);
 
-            // Create a stream from the byte array
-            using var fileStream = new MemoryStream(fileData.Content);
+            // Wrap the bytes as an IFormFile. Each consumer gets its own stream, since the
+            // PDF/DOCX parsers may dispose or move the stream they read.
+            FormFile CreateFormFile(Stream stream) =>
+                new(stream, 0, stream.Length, fileData.FileName, fileData.FileName)
+                {
+                    Headers = new HeaderDictionary(),
+                    ContentType = fileData.ContentType
+                };
 
-            // Create a mock IFormFile if needed (or adapt your services to work with streams)
-            var formFile = new FormFile(fileStream, 0, fileStream.Length,
-                fileData.FileName, fileData.FileName)
+            // 1. Extract text from file (no side effects, so safe to repeat on retry)
+            string resumeText;
+            try
             {
-                Headers = new HeaderDictionary(),
-                ContentType = fileData.ContentType
-            };
-
-            // 1. Upload file to blob storage (using either the stream or mock IFormFile)
-            var blobPath = await _blobStorageService.UploadFileAsync(formFile, fileData.SessionId);
-
-            // 2. Save file record to database
-            var uploadedFile = new UploadedFile
+                using var extractStream = new MemoryStream(fileData.Content);
+                resumeText = await _fileProcessingService.ProcessFileAsync(CreateFormFile(extractStream));
+            }
+            catch (InvalidOperationException ex)
             {
-                Id = Guid.NewGuid(),
-                FileName = formFile.FileName,
-                BlobPath = blobPath,
-                ContentType = formFile.ContentType,
-                FileSize = formFile.Length,
-                SessionId = fileData.SessionId
-            };
+                throw new AnalysisFailedException(
+                    "We couldn't read text from your resume. Please upload a text-based PDF or DOCX file.", ex);
+            }
 
-            _context.UploadedFiles.Add(uploadedFile);
-            await _context.SaveChangesAsync();
-
-            // 3. Extract text from file
-            var resumeText = await _fileProcessingService.ProcessFileAsync(formFile);
-
-            // 4. Check cache for similar job descriptions
+            // 2. Check cache for similar job descriptions
             var cacheKey = GenerateJobDescriptionCacheKey(fileData.JobDescription);
             var cachedKeywords = await _cacheService.GetAsync<List<string>>(cacheKey);
 
-            // 5. Call AI analysis service
+            // 3. Call AI analysis service
             var aiRequest = new AIAnalysisRequest
             {
                 ResumeText = resumeText,
@@ -82,13 +73,30 @@ public class AnalysisService : IAnalysisService
 
             var aiResponse = await _aiAnalysisClient.AnalyzeWithCerebras(aiRequest);
 
-            // 6. Cache job description keywords if not cached
+            // 4. Cache job description keywords if not cached
             if (cachedKeywords == null && aiResponse.KeywordMatches.Any())
             {
                 await _cacheService.SetAsync(cacheKey, aiResponse.KeywordMatches, TimeSpan.FromHours(24));
             }
 
-            // 7. Save analysis results to database
+            // 5. Only now that analysis succeeded, store the file — so failed/retried jobs
+            //    don't leave duplicate blobs and UploadedFiles rows behind
+            using var uploadStream = new MemoryStream(fileData.Content);
+            var formFile = CreateFormFile(uploadStream);
+            var blobPath = await _blobStorageService.UploadFileAsync(formFile, fileData.SessionId);
+
+            var uploadedFile = new UploadedFile
+            {
+                Id = Guid.NewGuid(),
+                FileName = formFile.FileName,
+                BlobPath = blobPath,
+                ContentType = formFile.ContentType,
+                FileSize = formFile.Length,
+                SessionId = fileData.SessionId
+            };
+            _context.UploadedFiles.Add(uploadedFile);
+
+            // 6. Save analysis results (same SaveChanges as the file record)
             var analysisReport = new AnalysisReport
             {
                 Id = Guid.NewGuid(),

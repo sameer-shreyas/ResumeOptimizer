@@ -79,4 +79,6 @@ public class CerebrasOptions
     public const string Cerebras = "Cerebras";
     public string BaseUrl { get; set; } = string.Empty;
     public string ApiToken { get; set; } = string.Empty;
+    // Provider-specific model ID: "gpt-oss-120b" on Cerebras, "openai/gpt-oss-120b" on Groq
+    public string Model { get; set; } = "gpt-oss-120b";
 }

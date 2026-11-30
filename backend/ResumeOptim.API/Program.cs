@@ -11,6 +11,9 @@ using System.Reflection;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// QuestPDF global settings — set once at startup, not per request
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+
 // Configure Serilog — console only; Render captures stdout, disk is ephemeral
 Log.Logger = new LoggerConfiguration()
     .ReadFrom.Configuration(builder.Configuration)
@@ -56,11 +59,20 @@ builder.Services.AddHangfire(configuration => configuration
 
 builder.Services.AddHangfireServer();
 
-// Redis (optional, handle errors if not available)
-builder.Services.AddStackExchangeRedisCache(options =>
+// Redis is optional: without a usable connection string every cache call would block ~5s
+// waiting on localhost:6379, so fall back to an in-process cache instead.
+var redisConnection = builder.Configuration.GetConnectionString("Redis");
+var redisUsable = !string.IsNullOrWhiteSpace(redisConnection)
+    && (builder.Environment.IsDevelopment() || !redisConnection.Contains("localhost", StringComparison.OrdinalIgnoreCase));
+if (redisUsable)
 {
-    options.Configuration = builder.Configuration.GetConnectionString("Redis");
-});
+    builder.Services.AddStackExchangeRedisCache(options => options.Configuration = redisConnection);
+}
+else
+{
+    Log.Warning("Redis not configured; using in-memory distributed cache");
+    builder.Services.AddDistributedMemoryCache();
+}
 
 // Cloudflare R2 Storage
 builder.Services.Configure<CloudflareR2Options>(

@@ -11,9 +11,6 @@ namespace ResumeOptim.API.Services
     {
         public byte[] GenerateReportPdf(AnalysisReport report)
         {
-            // Register QuestPDF license
-            QuestPDF.Settings.License = LicenseType.Community;
-
             // Deserialize JSON data from database
             var suggestions = Deserialize<List<SuggestionDto>>(report.Suggestions);
             var keywordMatches = Deserialize<List<string>>(report.KeywordMatches);

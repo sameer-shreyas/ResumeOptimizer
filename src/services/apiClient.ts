@@ -17,6 +17,7 @@ export interface JobStatus {
   jobId: string;
   state: string;
   createdAt: string;
+  error?: string | null;
 }
 
 export interface AnalysisReport {

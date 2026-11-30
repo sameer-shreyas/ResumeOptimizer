@@ -111,7 +111,7 @@ const pollForCompletion = async (
         return; // Job completed successfully
         
       case 'failed':
-        throw new Error('Analysis job failed');
+        throw new Error(statusResponse.data?.error || 'Analysis failed. Please try again.');
         
       case 'processing':
       case 'enqueued':

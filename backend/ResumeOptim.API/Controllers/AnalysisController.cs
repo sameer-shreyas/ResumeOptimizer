@@ -90,7 +90,8 @@ public class AnalysisController : ControllerBase
     {
         try
         {
-            var jobData = JobStorage.Current.GetConnection().GetJobData(jobId);
+            using var connection = JobStorage.Current.GetConnection();
+            var jobData = connection.GetJobData(jobId);
             if (jobData == null)
             {
                 return NotFound(new { error = "Job not found" });
@@ -109,11 +110,29 @@ public class AnalysisController : ControllerBase
                 _ => "processing"         // Default for other states
             };
 
+            // For failed jobs, surface a user-safe reason: our own AnalysisFailedException
+            // messages are written for users; anything else gets a generic message.
+            string? error = null;
+            if (clientState == "failed")
+            {
+                error = "Analysis failed. Please try again.";
+                var stateData = connection.GetStateData(jobId);
+                if (stateData?.Data != null
+                    && stateData.Data.TryGetValue("ExceptionType", out var exType)
+                    && exType == typeof(AnalysisFailedException).FullName
+                    && stateData.Data.TryGetValue("ExceptionMessage", out var exMessage)
+                    && !string.IsNullOrWhiteSpace(exMessage))
+                {
+                    error = exMessage;
+                }
+            }
+
             return Ok(new
             {
                 jobId,
                 state = clientState,
-                createdAt = jobData.CreatedAt
+                createdAt = jobData.CreatedAt,
+                error
             });
         }
         catch (Exception ex)

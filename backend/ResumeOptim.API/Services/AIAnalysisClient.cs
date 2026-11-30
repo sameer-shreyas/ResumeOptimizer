@@ -79,7 +79,7 @@ public class AIAnalysisClient : IAIAnalysisClient
         """;
         var cerebrasRequest = new CerebrasRequest
         {
-            Model = "gpt-oss-120b",
+            Model = _options.Model,
             Temperature = 0.1f,
             Messages = new List<ChatMessage>
         {
@@ -107,8 +107,18 @@ public class AIAnalysisClient : IAIAnalysisClient
         if (!response.IsSuccessStatusCode)
         {
             var errorBody = await response.Content.ReadAsStringAsync();
-            _logger.LogError("Cerebras API error {Status}: {Body}", (int)response.StatusCode, errorBody);
-            response.EnsureSuccessStatusCode();
+            var status = (int)response.StatusCode;
+            _logger.LogError("AI provider API error {Status}: {Body}", status, errorBody);
+
+            // Timeouts, rate limits and server errors may succeed later -> let Hangfire retry
+            if (status is 408 or 429 || status >= 500)
+            {
+                throw new HttpRequestException($"AI provider API returned {status}", null, response.StatusCode);
+            }
+
+            // Other 4xx (auth, billing/quota, bad request) won't fix themselves -> fail immediately
+            throw new AnalysisFailedException(
+                "The AI analysis service is currently unavailable. Please try again later.");
         }
 
         var responseJson = await response.Content.ReadAsStringAsync();
