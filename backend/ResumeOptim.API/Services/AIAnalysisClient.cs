@@ -116,6 +116,14 @@ public class AIAnalysisClient : IAIAnalysisClient
                 throw new HttpRequestException($"AI provider API returned {status}", null, response.StatusCode);
             }
 
+            // 413: resume + job description exceed the provider's per-request token budget
+            if (status == 413)
+            {
+                throw new AnalysisFailedException(
+                    "Your resume and job description are too long to analyze together. " +
+                    "Please shorten the job description (e.g. keep only responsibilities and qualifications).");
+            }
+
             // Other 4xx (auth, billing/quota, bad request) won't fix themselves -> fail immediately
             throw new AnalysisFailedException(
                 "The AI analysis service is currently unavailable. Please try again later.");

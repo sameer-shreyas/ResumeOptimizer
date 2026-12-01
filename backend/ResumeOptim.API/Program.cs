@@ -1,6 +1,8 @@
 using FluentValidation;
 using Hangfire;
 using Hangfire.PostgreSql;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using ResumeOptim.API.Configuration;
 using ResumeOptim.API.Data;
@@ -8,6 +10,7 @@ using ResumeOptim.API.Models;
 using ResumeOptim.API.Services;
 using Serilog;
 using System.Reflection;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -74,6 +77,69 @@ else
     builder.Services.AddDistributedMemoryCache();
 }
 
+// Render terminates TLS at its proxy and appends the real client IP to X-Forwarded-For.
+// ForwardLimit = 1 trusts only that last hop, so clients can't spoof their IP via the header.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    options.KnownNetworks.Clear(); // Render's proxy IPs aren't fixed
+    options.KnownProxies.Clear();
+});
+
+// Rate limiting protects the AI provider's free quota (Groq: ~200K tokens/day ≈ 25 max-size analyses).
+// Applied only to the endpoint that triggers an AI call. Limits are configurable via RateLimiting:*.
+var perIpPer10Min = builder.Configuration.GetValue("RateLimiting:PerIpPer10Minutes", 3);
+var perIpPerDay = builder.Configuration.GetValue("RateLimiting:PerIpPerDay", 10);
+var globalPerDay = builder.Configuration.GetValue("RateLimiting:GlobalPerDay", 25);
+
+static FixedWindowRateLimiterOptions Window(int permits, TimeSpan window) => new()
+{
+    PermitLimit = permits,
+    Window = window,
+    QueueLimit = 0
+};
+
+static bool IsAnalysisRequest(HttpContext ctx) =>
+    HttpMethods.IsPost(ctx.Request.Method)
+    && ctx.Request.Path.StartsWithSegments("/api/analysis/upload", StringComparison.OrdinalIgnoreCase);
+
+static string ClientIp(HttpContext ctx) => ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+        // Per user (IP): burst protection
+        PartitionedRateLimiter.Create<HttpContext, string>(ctx => IsAnalysisRequest(ctx)
+            ? RateLimitPartition.GetFixedWindowLimiter("10m:" + ClientIp(ctx), _ => Window(perIpPer10Min, TimeSpan.FromMinutes(10)))
+            : RateLimitPartition.GetNoLimiter("none")),
+        // Per user (IP): daily cap
+        PartitionedRateLimiter.Create<HttpContext, string>(ctx => IsAnalysisRequest(ctx)
+            ? RateLimitPartition.GetFixedWindowLimiter("day:" + ClientIp(ctx), _ => Window(perIpPerDay, TimeSpan.FromDays(1)))
+            : RateLimitPartition.GetNoLimiter("none")),
+        // Whole app: daily cap, so many users/IPs together can't exhaust the AI quota
+        PartitionedRateLimiter.Create<HttpContext, string>(ctx => IsAnalysisRequest(ctx)
+            ? RateLimitPartition.GetFixedWindowLimiter("global", _ => Window(globalPerDay, TimeSpan.FromDays(1)))
+            : RateLimitPartition.GetNoLimiter("none")));
+
+    options.OnRejected = async (context, token) =>
+    {
+        var http = context.HttpContext;
+        string retryHint = "Please try again later.";
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            http.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString();
+            retryHint = retryAfter.TotalMinutes < 60
+                ? $"Please try again in {Math.Max(1, (int)Math.Ceiling(retryAfter.TotalMinutes))} minute(s)."
+                : $"Please try again in about {(int)Math.Ceiling(retryAfter.TotalHours)} hour(s).";
+        }
+        Log.Warning("Analysis rate limit hit for {Ip}", ClientIp(http));
+        await http.Response.WriteAsJsonAsync(
+            new { error = $"You've reached the analysis limit. {retryHint}" }, token);
+    };
+});
+
 // Cloudflare R2 Storage
 builder.Services.Configure<CloudflareR2Options>(
     builder.Configuration.GetSection("CloudflareR2"));
@@ -119,7 +185,9 @@ if (!app.Environment.IsDevelopment())
     // Do NOT call `app.UseHttpsRedirection();`
 }
 
-app.UseCors("AllowReactApp");
+app.UseForwardedHeaders(); // before anything that reads the client IP
+app.UseCors("AllowReactApp"); // before rate limiter so 429 responses carry CORS headers and the UI can read them
+app.UseRateLimiter();
 app.UseAuthorization();
 
 // Hangfire Dashboard

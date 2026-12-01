@@ -14,9 +14,9 @@ public class AnalysisRequestValidator : AbstractValidator<AnalysisRequestDto>
         RuleFor(x => x.JobDescription)
             .NotEmpty()
             .WithMessage("Job description is required")
-            .MinimumLength(50)
-            .WithMessage("Job description must be at least 50 characters")
-            .MaximumLength(5000)
-            .WithMessage("Job description cannot exceed 5000 characters");
+            .MinimumLength(JobDescriptionText.MinLength)
+            .WithMessage($"Job description must be at least {JobDescriptionText.MinLength} characters")
+            .MaximumLength(JobDescriptionText.MaxLength)
+            .WithMessage($"Job description cannot exceed {JobDescriptionText.MaxLength:N0} characters");
     }
 }

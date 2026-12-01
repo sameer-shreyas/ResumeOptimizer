@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using ResumeOptim.API.DTOs;
 using ResumeOptim.API.Services;
+using ResumeOptim.API.Validators;
 using FluentValidation;
 using Hangfire;
 
@@ -35,6 +36,9 @@ public class AnalysisController : ControllerBase
     {
         try
         {
+            // Collapse whitespace first, so limits apply to the text the AI actually receives
+            request.JobDescription = JobDescriptionText.Normalize(request.JobDescription);
+
             // Validate request and file
             var validationResult = await _validator.ValidateAsync(request);
             if (!validationResult.IsValid)

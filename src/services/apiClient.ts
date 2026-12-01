@@ -108,9 +108,17 @@ class ApiClient {
       if (!response.ok) {
         const errorText = await response.text();
         console.error('Upload failed:', response.status, errorText);
+        // Show the server's { error: "..." } message as-is (e.g. rate limit), else the raw text
+        let message = `Upload failed: ${errorText}`;
+        try {
+          const parsed = JSON.parse(errorText);
+          if (typeof parsed?.error === 'string') message = parsed.error;
+        } catch {
+          // not JSON — keep raw text
+        }
         return {
           success: false,
-          error: `Upload failed: ${errorText}`,
+          error: message,
         };
       }
 

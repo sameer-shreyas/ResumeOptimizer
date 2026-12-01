@@ -8,6 +8,7 @@ import BackendStatus from './components/BackendStatus';
 import EnhancedApp from './components/EnhancedApp';
 import { analyzeResume, AnalysisResult, AnalysisProgress as AnalysisProgressType, downloadReportPdf } from './services/analysisService';
 import { Play, Sparkles, CheckCircle, Settings } from 'lucide-react';
+import { JD_MAX_LENGTH, JD_MIN_LENGTH, normalizeJobDescription } from './utils/jobDescription';
 
 function App() {
   const [viewMode, setViewMode] = useState<'demo' | 'enhancement'>('demo');
@@ -27,9 +28,18 @@ function App() {
     setAnalysisProgress(null);
   };
 
+  const normalizedJobDescription = normalizeJobDescription(jobDescription);
+  const isJobDescriptionValid =
+    normalizedJobDescription.length >= JD_MIN_LENGTH &&
+    normalizedJobDescription.length <= JD_MAX_LENGTH;
+
   const handleAnalyze = async () => {
     if (!uploadedFile || !jobDescription.trim()) {
       setError('Please upload a resume and enter a job description');
+      return;
+    }
+    if (!isJobDescriptionValid) {
+      setError(`Job description must be between ${JD_MIN_LENGTH} and ${JD_MAX_LENGTH.toLocaleString()} characters`);
       return;
     }
 
@@ -39,8 +49,8 @@ function App() {
     
     try {
       const result = await analyzeResume(
-        uploadedFile, 
-        jobDescription,
+        uploadedFile,
+        normalizedJobDescription,
         (progress) => setAnalysisProgress(progress)
       );
       
@@ -91,7 +101,7 @@ function App() {
     setShowResults(false);
   };
 
-  const canAnalyze = uploadedFile && jobDescription.trim() && !isAnalyzing;
+  const canAnalyze = uploadedFile && isJobDescriptionValid && !isAnalyzing;
 
   if (viewMode === 'enhancement') {
     return <EnhancedApp />;

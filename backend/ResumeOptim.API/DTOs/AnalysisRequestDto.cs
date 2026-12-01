@@ -9,7 +9,8 @@ public class AnalysisRequestDto
     public IFormFile ResumeFile { get; set; } = null!;
     
     [Required]
-    [StringLength(5000, MinimumLength = 50)]
+    // Raw ceiling only; the real min/max is checked on the normalized text in AnalysisRequestValidator
+    [StringLength(ResumeOptim.API.Validators.JobDescriptionText.MaxRawLength)]
     public string JobDescription { get; set; } = string.Empty;
     
     public string? SessionId { get; set; }
