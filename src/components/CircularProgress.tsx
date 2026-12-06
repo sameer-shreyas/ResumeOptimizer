@@ -1,73 +1,52 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 
-interface CircularProgressProps {
+interface ScoreRingProps {
   percentage: number;
   size?: number;
   strokeWidth?: number;
-  color?: string;
-  backgroundColor?: string;
-  showLabel?: boolean;
 }
 
-const CircularProgress: React.FC<CircularProgressProps> = ({
-  percentage,
-  size = 120,
-  strokeWidth = 8,
-  color = '#3B82F6',
-  backgroundColor = '#E5E7EB',
-  showLabel = true
-}) => {
+// Navy ink for a passing score; the red pen comes out only for a weak one (<40)
+const bandColor = (score: number) => (score >= 40 ? '#14213D' : '#C0262D');
+
+/**
+ * The results page's focal point: the score as a large number inside a ring.
+ * The ring fills once on mount (skipped when the user prefers reduced motion).
+ */
+const CircularProgress: React.FC<ScoreRingProps> = ({ percentage, size = 176, strokeWidth = 12 }) => {
+  const clamped = Math.min(100, Math.max(0, Math.round(percentage)));
+  const [shown, setShown] = useState(0);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(clamped));
+    return () => cancelAnimationFrame(frame);
+  }, [clamped]);
+
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (percentage / 100) * circumference;
-  
-  const getColor = (score: number) => {
-    if (score >= 80) return '#10B981'; // Green
-    if (score >= 60) return '#F59E0B'; // Amber
-    return '#EF4444'; // Red
-  };
-
-  const progressColor = getColor(percentage);
+  const offset = circumference - (shown / 100) * circumference;
 
   return (
-    <div className="relative inline-flex items-center justify-center">
-      <svg width={size} height={size} className="transform -rotate-90">
-        {/* Background circle */}
+    <div className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
+      <svg width={size} height={size} className="-rotate-90" aria-hidden="true" focusable="false">
+        <circle cx={size / 2} cy={size / 2} r={radius} stroke="#E3E7EE" strokeWidth={strokeWidth} fill="none" />
         <circle
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          stroke={backgroundColor}
-          strokeWidth={strokeWidth}
-          fill="none"
-        />
-        
-        {/* Progress circle */}
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          stroke={progressColor}
+          stroke={bandColor(clamped)}
           strokeWidth={strokeWidth}
           fill="none"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
           strokeLinecap="round"
-          className="transition-all duration-1000 ease-in-out"
-          style={{
-            filter: 'drop-shadow(0 0 6px rgba(59, 130, 246, 0.3))'
-          }}
+          style={{ transition: 'stroke-dashoffset 1.2s cubic-bezier(0.22, 1, 0.36, 1)' }}
         />
       </svg>
-      
-      {showLabel && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="text-center">
-            <div className="text-2xl font-bold text-gray-900">{percentage}</div>
-            <div className="text-xs text-gray-600 -mt-1">ATS Score</div>
-          </div>
-        </div>
-      )}
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="font-serif text-5xl font-semibold leading-none tabular-nums text-ink">{clamped}</span>
+        <span className="mt-1.5 text-sm text-ink-muted">out of 100</span>
+      </div>
     </div>
   );
 };

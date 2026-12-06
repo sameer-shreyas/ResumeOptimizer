@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { Upload, FileText, AlertCircle, CheckCircle } from 'lucide-react';
+import { Upload, FileText, AlertCircle } from 'lucide-react';
 
 interface FileUploadProps {
   onFileUpload: (file: File) => void;
@@ -7,61 +7,65 @@ interface FileUploadProps {
   isProcessing: boolean;
 }
 
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
+
+const validateFile = (file: File): string | null => {
+  const name = file.name.toLowerCase();
+  if (!name.endsWith('.pdf') && !name.endsWith('.docx')) {
+    return 'That file type isn\'t supported. Upload a PDF or DOCX file.';
+  }
+  if (file.size > MAX_FILE_SIZE) {
+    return 'That file is over 5 MB. Export a smaller PDF and try again.';
+  }
+  return null;
+};
+
+const formatFileSize = (bytes: number) => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
 const FileUpload: React.FC<FileUploadProps> = ({ onFileUpload, uploadedFile, isProcessing }) => {
   const [isDragOver, setIsDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragOver(false);
-    setError(null);
+  const acceptFile = useCallback(
+    (file: File | undefined) => {
+      if (!file) return;
+      const problem = validateFile(file);
+      setError(problem);
+      if (!problem) onFileUpload(file);
+    },
+    [onFileUpload]
+  );
 
-    const files = Array.from(e.dataTransfer.files);
-    const file = files[0];
-
-    if (!file) return;
-
-    // Validate file type
-    if (!file.type.includes('pdf') && !file.name.endsWith('.docx')) {
-      setError('Please upload a PDF or DOCX file');
-      return;
-    }
-
-    // Validate file size (5MB limit)
-    if (file.size > 5 * 1024 * 1024) {
-      setError('File size must be less than 5MB');
-      return;
-    }
-
-    onFileUpload(file);
-  }, [onFileUpload]);
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      setIsDragOver(false);
+      acceptFile(e.dataTransfer.files[0]);
+    },
+    [acceptFile]
+  );
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setError(null);
-      onFileUpload(file);
-    }
+    acceptFile(e.target.files?.[0]);
+    e.target.value = ''; // allow re-selecting the same file after an error
   };
 
-  const formatFileSize = (bytes: number) => {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
+  const zoneState = isDragOver
+    ? 'border-accent bg-accent-soft'
+    : uploadedFile
+    ? 'border-good/50 bg-good-soft'
+    : 'border-line bg-paper hover:border-accent/40';
 
   return (
-    <div className="w-full">
+    <div>
       <div
-        className={`relative border-2 border-dashed rounded-xl p-8 text-center transition-all duration-300 ${
-          isDragOver
-            ? 'border-blue-500 bg-blue-50'
-            : uploadedFile
-            ? 'border-green-500 bg-green-50'
-            : 'border-gray-300 hover:border-gray-400'
-        } ${isProcessing ? 'opacity-50 pointer-events-none' : ''}`}
+        className={`relative flex min-h-[220px] flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-8 text-center transition-colors focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 ${zoneState} ${
+          isProcessing ? 'pointer-events-none opacity-60' : ''
+        }`}
         onDragOver={(e) => {
           e.preventDefault();
           setIsDragOver(true);
@@ -70,49 +74,37 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFileUpload, uploadedFile, isP
         onDrop={handleDrop}
       >
         <input
+          id="resume-file"
           type="file"
           accept=".pdf,.docx"
           onChange={handleFileInput}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           disabled={isProcessing}
+          aria-describedby="resume-file-hint"
         />
-        
+
         {uploadedFile ? (
-          <div className="space-y-4">
-            <div className="flex items-center justify-center">
-              <CheckCircle className="h-12 w-12 text-green-500" />
-            </div>
-            <div>
-              <p className="text-lg font-semibold text-gray-900">{uploadedFile.name}</p>
-              <p className="text-gray-600">{formatFileSize(uploadedFile.size)}</p>
-            </div>
-          </div>
+          <>
+            <FileText className="h-9 w-9 text-good" aria-hidden="true" />
+            <p className="mt-3 max-w-full truncate font-semibold text-ink">{uploadedFile.name}</p>
+            <p id="resume-file-hint" className="mt-1 text-sm text-ink-muted">
+              {formatFileSize(uploadedFile.size)}. Drop or click to replace.
+            </p>
+          </>
         ) : (
-          <div className="space-y-4">
-            <div className="flex items-center justify-center">
-              <Upload className="h-12 w-12 text-gray-400" />
-            </div>
-            <div>
-              <p className="text-lg font-semibold text-gray-900">
-                Drop your resume here or click to browse
-              </p>
-              <p className="text-gray-600">PDF or DOCX files up to 5MB</p>
-            </div>
-          </div>
-        )}
-        
-        {isProcessing && (
-          <div className="absolute inset-0 flex items-center justify-center bg-white bg-opacity-75 rounded-xl">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-          </div>
+          <>
+            <Upload className="h-9 w-9 text-ink-faint" aria-hidden="true" />
+            <p className="mt-3 font-semibold text-ink">Drop your resume here, or click to choose a file</p>
+            <p id="resume-file-hint" className="mt-1 text-sm text-ink-muted">PDF or DOCX, up to 5 MB</p>
+          </>
         )}
       </div>
-      
+
       {error && (
-        <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center space-x-2">
-          <AlertCircle className="h-5 w-5 text-red-500" />
-          <span className="text-red-700">{error}</span>
-        </div>
+        <p role="alert" className="mt-3 flex items-start gap-2 text-sm text-bad">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          {error}
+        </p>
       )}
     </div>
   );

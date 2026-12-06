@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle, AlertCircle, Loader2, Upload } from 'lucide-react';
+import { Check } from 'lucide-react';
 
 interface AnalysisProgressProps {
   status: 'uploading' | 'processing' | 'completed' | 'failed';
@@ -7,79 +7,61 @@ interface AnalysisProgressProps {
   progress: number;
 }
 
-const AnalysisProgress: React.FC<AnalysisProgressProps> = ({ status, message, progress }) => {
-  const getStatusIcon = () => {
-    switch (status) {
-      case 'uploading':
-        return <Upload className="h-8 w-8 text-blue-600 animate-pulse" />;
-      case 'processing':
-        return <Loader2 className="h-8 w-8 text-blue-600 animate-spin" />;
-      case 'completed':
-        return <CheckCircle className="h-8 w-8 text-green-600" />;
-      case 'failed':
-        return <AlertCircle className="h-8 w-8 text-red-600" />;
-      default:
-        return <Loader2 className="h-8 w-8 text-gray-400" />;
-    }
-  };
+const steps = [
+  { key: 'uploading', label: 'Send resume' },
+  { key: 'processing', label: 'Compare with the job post' },
+  { key: 'completed', label: 'Build your report' },
+] as const;
 
-  const getStatusColor = () => {
-    switch (status) {
-      case 'uploading':
-      case 'processing':
-        return 'bg-blue-500';
-      case 'completed':
-        return 'bg-green-500';
-      case 'failed':
-        return 'bg-red-500';
-      default:
-        return 'bg-gray-400';
-    }
-  };
+const AnalysisProgress: React.FC<AnalysisProgressProps> = ({ status, message, progress }) => {
+  const currentIndex = Math.max(0, steps.findIndex((s) => s.key === status));
 
   return (
-    <div className="bg-white rounded-xl shadow-lg p-8 text-center space-y-6">
-      <div className="flex justify-center">
-        {getStatusIcon()}
+    <section
+      aria-live="polite"
+      className="mx-auto max-w-xl rounded-xl border border-line bg-white p-8 shadow-panel sm:p-10"
+    >
+      <h2 className="font-serif text-2xl font-semibold text-ink">Reading your resume</h2>
+      <p className="mt-2 text-ink-muted">{message}</p>
+
+      <div
+        className="mt-6 h-1.5 w-full overflow-hidden rounded-full bg-line"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progress}
+        aria-label="Analysis progress"
+      >
+        <div
+          className="h-full rounded-full bg-accent transition-[width] duration-700 ease-out"
+          style={{ width: `${Math.max(progress, 4)}%` }}
+        />
       </div>
-      
-      <div className="space-y-4">
-        <h3 className="text-xl font-semibold text-gray-900">
-          {status === 'uploading' && 'Uploading Resume'}
-          {status === 'processing' && 'Analyzing Resume'}
-          {status === 'completed' && 'Analysis Complete'}
-          {status === 'failed' && 'Analysis Failed'}
-        </h3>
-        
-        <p className="text-gray-600">{message}</p>
-        
-        {/* Progress Bar */}
-        <div className="w-full bg-gray-200 rounded-full h-3">
-          <div
-            className={`h-3 rounded-full transition-all duration-500 ${getStatusColor()}`}
-            style={{ width: `${progress}%` }}
-          />
-        </div>
-        
-        <p className="text-sm text-gray-500">{progress}% Complete</p>
-      </div>
-      
-      {status === 'processing' && (
-        <div className="bg-blue-50 p-4 rounded-lg">
-          <p className="text-sm text-blue-800">
-            Our AI is analyzing your resume using advanced NLP models. This typically takes 30-60 seconds.
-          </p>
-        </div>
-      )}
-      
-      {status === 'failed' && (
-        <div className="bg-red-50 p-4 rounded-lg">
-          <p className="text-sm text-red-800">
-            Something went wrong during analysis. Please try again or contact support if the issue persists.
-          </p>
-        </div>
-      )}
-    </div>
+
+      <ol className="mt-6 space-y-3">
+        {steps.map((step, i) => {
+          const done = i < currentIndex;
+          const active = i === currentIndex;
+          return (
+            <li key={step.key} className="flex items-center gap-3 text-sm">
+              <span
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                  done ? 'bg-good text-white' : active ? 'bg-accent text-white' : 'bg-line text-ink-faint'
+                }`}
+                aria-hidden="true"
+              >
+                {done ? <Check className="h-3.5 w-3.5" /> : i + 1}
+              </span>
+              <span className={active ? 'font-semibold text-ink' : done ? 'text-ink-muted' : 'text-ink-faint'}>
+                {step.label}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
+      <p className="mt-6 text-sm text-ink-faint">Usually ready in under a minute.</p>
+    </section>
   );
 };
 

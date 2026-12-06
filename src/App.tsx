@@ -1,20 +1,51 @@
-import React, { useState } from 'react';
+import { useState, type FC, type ReactNode } from 'react';
+import { AlertCircle, X } from 'lucide-react';
 import Header from './components/Header';
 import FileUpload from './components/FileUpload';
 import JobDescriptionInput from './components/JobDescriptionInput';
 import AnalysisResults from './components/AnalysisResults';
 import AnalysisProgress from './components/AnalysisProgress';
-import BackendStatus from './components/BackendStatus';
 import EnhancedApp from './components/EnhancedApp';
-import { analyzeResume, AnalysisResult, AnalysisProgress as AnalysisProgressType, downloadReportPdf } from './services/analysisService';
-import { Play, Sparkles, CheckCircle, Settings } from 'lucide-react';
+import {
+  analyzeResume,
+  AnalysisResult,
+  AnalysisProgress as AnalysisProgressType,
+  downloadReportPdf,
+} from './services/analysisService';
 import { JD_MAX_LENGTH, JD_MIN_LENGTH, normalizeJobDescription } from './utils/jobDescription';
 
+// Mirrors the weighting in the backend's AI scoring prompt (AIAnalysisClient.cs)
+const scoreWeights = [
+  { label: 'Required skills and tools', weight: 40, color: 'bg-ink' },
+  { label: 'Relevant experience', weight: 30, color: 'bg-ink/60' },
+  { label: 'Degrees and certifications', weight: 20, color: 'bg-ink/35' },
+  { label: 'Keyword placement', weight: 10, color: 'bg-ink/15' },
+];
+
+const StepHeading: FC<{ step: number; htmlFor: string; children: ReactNode }> = ({
+  step,
+  htmlFor,
+  children,
+}) => (
+  <div className="mb-4 flex items-center gap-3">
+    <span
+      className="flex h-7 w-7 items-center justify-center rounded-full bg-ink text-sm font-semibold text-white"
+      aria-hidden="true"
+    >
+      {step}
+    </span>
+    <label htmlFor={htmlFor} className="text-lg font-semibold text-ink">
+      {children}
+    </label>
+  </div>
+);
+
 function App() {
-  const [viewMode, setViewMode] = useState<'demo' | 'enhancement'>('demo');
+  const [viewMode, setViewMode] = useState<'check' | 'roadmap'>('check');
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
   const [jobDescription, setJobDescription] = useState('');
   const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState<AnalysisProgressType | null>(null);
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
   const [showResults, setShowResults] = useState(false);
@@ -35,254 +66,222 @@ function App() {
 
   const handleAnalyze = async () => {
     if (!uploadedFile || !jobDescription.trim()) {
-      setError('Please upload a resume and enter a job description');
+      setError('Add your resume and the job post, then try again.');
       return;
     }
     if (!isJobDescriptionValid) {
-      setError(`Job description must be between ${JD_MIN_LENGTH} and ${JD_MAX_LENGTH.toLocaleString()} characters`);
+      setError(`The job post must be between ${JD_MIN_LENGTH} and ${JD_MAX_LENGTH.toLocaleString()} characters.`);
       return;
     }
 
     setIsAnalyzing(true);
     setError(null);
-    setAnalysisProgress(null);
-    
+    setAnalysisProgress({ status: 'uploading', message: 'Sending your resume…', progress: 5 });
+
     try {
-      const result = await analyzeResume(
-        uploadedFile,
-        normalizedJobDescription,
-        (progress) => setAnalysisProgress(progress)
+      const result = await analyzeResume(uploadedFile, normalizedJobDescription, (progress) =>
+        setAnalysisProgress(progress)
       );
-      
       setAnalysisResult(result);
       setShowResults(true);
-    } catch (error) {
-      console.error('Analysis failed:', error);
-      setError(error instanceof Error ? error.message : 'Analysis failed. Please try again.');
+      window.scrollTo({ top: 0 });
+    } catch (err) {
+      console.error('Analysis failed:', err);
+      setError(err instanceof Error ? err.message : 'The analysis didn\'t finish. Try again in a moment.');
     } finally {
       setIsAnalyzing(false);
       setAnalysisProgress(null);
     }
   };
 
-    const handleSaveReport = async () => {
-        if (!analysisResult?.reportId) {
-            alert('No report available to save');
-            return;
-        }
+  const handleSaveReport = async () => {
+    if (!analysisResult?.reportId) {
+      setError('This report isn\'t available for download.');
+      return;
+    }
 
-        try {
-            setIsAnalyzing(true);
-            const pdfBlob = await downloadReportPdf(analysisResult.reportId);
+    try {
+      setIsSaving(true);
+      const pdfBlob = await downloadReportPdf(analysisResult.reportId);
+      const baseName = analysisResult.fileName?.replace(/\.[^/.]+$/, '') || 'report';
+      const filename = `ResumeAnalysis_${baseName}_${new Date().toISOString().slice(0, 10)}.pdf`;
 
-            const filename = `ResumeAnalysis_${analysisResult.fileName?.replace(/\.[^/.]+$/, "") || "report"
-                }_${new Date().toISOString().slice(0, 10)}.pdf`;
-
-            // Trigger download
-            const url = window.URL.createObjectURL(pdfBlob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            window.URL.revokeObjectURL(url);
-            document.body.removeChild(a);
-        } catch (error) {
-            console.error('Failed to save report:', error);
-            setError('Failed to download PDF. Please try again.');
-        } finally {
-            setIsAnalyzing(false);
-        }
-    };
-
-  const handleRetry = () => {
-    setError(null);
-    setAnalysisProgress(null);
-    setShowResults(false);
+      const url = window.URL.createObjectURL(pdfBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (err) {
+      console.error('Failed to save report:', err);
+      setError('The PDF couldn\'t be downloaded. Try again in a moment.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const canAnalyze = uploadedFile && isJobDescriptionValid && !isAnalyzing;
+  const goHome = () => {
+    setViewMode('check');
+    setShowResults(false);
+    setError(null);
+  };
 
-  if (viewMode === 'enhancement') {
-    return <EnhancedApp />;
-  }
+  const canAnalyze = Boolean(uploadedFile) && isJobDescriptionValid && !isAnalyzing;
+  const isLanding = !showResults && !isAnalyzing;
 
-  return (
-    <div className="min-h-screen bg-gray-50">
-      <Header />
-      
-      {/* View Mode Toggle */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-        <div className="flex justify-between items-center">
-          <BackendStatus />
-          <div className="bg-white rounded-lg p-1 shadow-sm border">
-            <button
-              onClick={() => setViewMode('demo')}
-              className={`px-4 py-2 rounded-md font-medium text-sm transition-all ${
-                viewMode === 'demo'
-                  ? 'bg-blue-500 text-white shadow-sm'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              Production Demo
-            </button>
-            <button
-              onClick={() => setViewMode('enhancement')}
-              className={`px-4 py-2 rounded-md font-medium text-sm transition-all ${
-                viewMode === 'enhancement'
-                  ? 'bg-blue-500 text-white shadow-sm'
-                  : 'text-gray-600 hover:text-gray-900'
-              }`}
-            >
-              <Settings className="h-4 w-4 inline mr-1" />
-              Enhancement Plan
+  if (viewMode === 'roadmap') {
+    return (
+      <div>
+        <div className="bg-ink">
+          <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6">
+            <button type="button" onClick={goHome} className="text-sm font-semibold text-white/90 hover:text-white">
+              Back to resume check
             </button>
           </div>
         </div>
+        <EnhancedApp />
       </div>
-      
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Error Display */}
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <Header onHome={goHome} />
+
+      <div className={`mx-auto w-full max-w-6xl px-4 sm:px-6 ${isLanding ? 'pb-10 pt-12 sm:pb-12 sm:pt-16' : 'pb-6 pt-10'}`}>
+        {isLanding ? (
+          <>
+            <h1 className="max-w-2xl font-serif text-[2.25rem] font-semibold leading-[1.12] tracking-tight text-ink sm:text-5xl">
+              See your resume the way an ATS sees it
+            </h1>
+            <p className="mt-5 max-w-xl text-lg leading-relaxed text-ink-muted">
+              Upload your resume, paste the job post, and get a match score with the keywords you're missing and what
+              to change.
+            </p>
+          </>
+        ) : (
+          <h1 className="font-serif text-3xl font-semibold text-ink">
+            {isAnalyzing ? 'Checking your resume' : 'Your match report'}
+          </h1>
+        )}
+      </div>
+
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-16 sm:px-6">
         {error && (
-          <div className="mb-8 bg-red-50 border border-red-200 rounded-xl p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2">
-                <CheckCircle className="h-5 w-5 text-red-500" />
-                <span className="text-red-800 font-medium">Analysis Error</span>
-              </div>
-              <button
-                onClick={handleRetry}
-                className="text-red-600 hover:text-red-800 font-medium"
-              >
-                Try Again
-              </button>
-            </div>
-            <p className="text-red-700 mt-2">{error}</p>
-          </div>
-        )}
-
-        {/* Analysis Progress */}
-        {isAnalyzing && analysisProgress && (
-          <div className="mb-8">
-            <AnalysisProgress
-              status={analysisProgress.status}
-              message={analysisProgress.message}
-              progress={analysisProgress.progress}
-            />
-          </div>
-        )}
-
-        {!showResults && !isAnalyzing ? (
-          <div className="space-y-8">
-            {/* Hero Section */}
-            <div className="text-center space-y-4">
-              <div className="flex items-center justify-center space-x-2">
-                <Sparkles className="h-8 w-8 text-blue-600" />
-                <h1 className="text-3xl font-bold text-gray-900">
-                  AI-Powered Resume Analysis
-                </h1>
-              </div>
-              <p className="text-lg text-gray-600 max-w-2xl mx-auto">
-                Upload your resume and job description to get an instant ATS compatibility score 
-                with actionable suggestions powered by advanced AI models.
-              </p>
-            </div>
-
-            {/* Upload and Input Section */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-              {/* File Upload */}
-              <div className="space-y-6">
-                <div className="bg-white rounded-xl shadow-lg p-6">
-                  <h2 className="text-xl font-semibold text-gray-900 mb-4">
-                    Upload Your Resume
-                  </h2>
-                  <FileUpload
-                    onFileUpload={handleFileUpload}
-                    uploadedFile={uploadedFile}
-                    isProcessing={isAnalyzing}
-                  />
-                </div>
-              </div>
-
-              {/* Job Description Input */}
-              <div className="space-y-6">
-                <div className="bg-white rounded-xl shadow-lg p-6">
-                  <JobDescriptionInput
-                    value={jobDescription}
-                    onChange={setJobDescription}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Analysis Button */}
-            <div className="text-center">
-              <button
-                onClick={handleAnalyze}
-                disabled={!canAnalyze}
-                className={`inline-flex items-center space-x-3 px-8 py-4 rounded-xl font-semibold text-lg transition-all duration-200 ${
-                  canAnalyze
-                    ? 'bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700 shadow-lg hover:shadow-xl transform hover:-translate-y-1'
-                    : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                }`}
-              >
-                <Play className="h-5 w-5" />
-                <span>Analyze with AI</span>
-              </button>
-            </div>
-
-            {/* Features Section */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-12">
-              {[
-                {
-                  icon: <CheckCircle className="h-8 w-8 text-green-600" />,
-                  title: 'Real ATS Scoring',
-                  description: 'Advanced AI models analyze your resume against actual ATS requirements and job descriptions.'
-                },
-                {
-                  icon: <Sparkles className="h-8 w-8 text-blue-600" />,
-                  title: 'Multi-Stage Analysis',
-                  description: 'Keyword matching, semantic analysis, and structure evaluation for comprehensive insights.'
-                },
-                {
-                  icon: <Play className="h-8 w-8 text-purple-600" />,
-                  title: 'Production Ready',
-                  description: 'Built with enterprise-grade infrastructure including background processing and caching.'
-                }
-              ].map((feature, index) => (
-                <div key={index} className="bg-white rounded-xl shadow-lg p-6 text-center hover:shadow-xl transition-shadow">
-                  <div className="flex justify-center mb-4">
-                    {feature.icon}
-                  </div>
-                  <h3 className="text-lg font-semibold text-gray-900 mb-2">{feature.title}</h3>
-                  <p className="text-gray-600">{feature.description}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : showResults && analysisResult ? (
-          <div className="space-y-8">
-            {/* Back Button */}
+          <div
+            role="alert"
+            className="mb-6 flex items-start gap-3 rounded-xl border border-bad/25 bg-bad-soft p-5"
+          >
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-bad" aria-hidden="true" />
+            <p className="min-w-0 flex-1 font-medium text-ink">{error}</p>
             <button
-              onClick={() => setShowResults(false)}
-              className="flex items-center space-x-2 text-blue-600 hover:text-blue-700 font-medium"
+              type="button"
+              onClick={() => setError(null)}
+              className="rounded-md p-1 text-ink-faint hover:text-ink"
+              aria-label="Dismiss message"
             >
-              <span>← Back to Upload</span>
+              <X className="h-5 w-5" />
             </button>
-
-            {/* Results */}
-            <AnalysisResults
-              score={analysisResult.score}
-              suggestions={analysisResult.suggestions}
-              keywordMatches={analysisResult.keywordMatches}
-              missingKeywords={analysisResult.missingKeywords}
-              fileName={analysisResult.fileName || uploadedFile?.name || 'resume.pdf'}
-                onSaveReport={handleSaveReport}
-                isSaving={isAnalyzing}
-            />
           </div>
-        ) : null}
+        )}
+
+        {isAnalyzing && analysisProgress && (
+          <AnalysisProgress
+            status={analysisProgress.status}
+            message={analysisProgress.message}
+            progress={analysisProgress.progress}
+          />
+        )}
+
+        {isLanding && (
+          <>
+            <section className="rounded-xl border border-line bg-white shadow-panel">
+              <div className="grid lg:grid-cols-2">
+                <div className="p-6 sm:p-8">
+                  <StepHeading step={1} htmlFor="resume-file">
+                    Your resume
+                  </StepHeading>
+                  <FileUpload onFileUpload={handleFileUpload} uploadedFile={uploadedFile} isProcessing={isAnalyzing} />
+                </div>
+                <div className="border-t border-line p-6 sm:p-8 lg:border-l lg:border-t-0">
+                  <StepHeading step={2} htmlFor="job-description">
+                    The job post
+                  </StepHeading>
+                  <JobDescriptionInput id="job-description" value={jobDescription} onChange={setJobDescription} />
+                </div>
+              </div>
+
+              <div className="flex flex-col-reverse items-stretch gap-4 border-t border-line px-6 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+                <p className="text-sm text-ink-muted">
+                  {canAnalyze
+                    ? 'Ready. Results usually take under a minute.'
+                    : !uploadedFile
+                    ? 'Add your resume to continue.'
+                    : 'Paste the job post to continue.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleAnalyze}
+                  disabled={!canAnalyze}
+                  className="rounded-md bg-accent px-7 py-3.5 text-base font-semibold text-white transition-colors hover:bg-accent-dark disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-faint"
+                >
+                  Check my resume
+                </button>
+              </div>
+            </section>
+
+            <section className="mt-12 grid gap-8 lg:grid-cols-[1fr_1.4fr] lg:items-start">
+              <div>
+                <h2 className="font-serif text-xl font-semibold text-ink">How the score works</h2>
+                <p className="mt-2 max-w-md leading-relaxed text-ink-muted">
+                  Your resume is compared with the job post the way applicant tracking systems screen candidates.
+                  Matching terms count even when they're written differently, like "Postgres" and "PostgreSQL".
+                </p>
+              </div>
+              <div>
+                <div className="flex h-3 overflow-hidden rounded-full" aria-hidden="true">
+                  {scoreWeights.map((w) => (
+                    <div key={w.label} className={w.color} style={{ width: `${w.weight}%` }} />
+                  ))}
+                </div>
+                <dl className="mt-5 grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+                  {scoreWeights.map((w) => (
+                    <div key={w.label} className="flex items-center gap-3">
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${w.color}`} aria-hidden="true" />
+                      <dt className="text-ink">{w.label}</dt>
+                      <dd className="ml-auto font-semibold tabular-nums text-ink">{w.weight}%</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </section>
+          </>
+        )}
+
+        {showResults && analysisResult && !isAnalyzing && (
+          <AnalysisResults
+            score={analysisResult.score}
+            suggestions={analysisResult.suggestions}
+            keywordMatches={analysisResult.keywordMatches}
+            missingKeywords={analysisResult.missingKeywords}
+            fileName={analysisResult.fileName || uploadedFile?.name || 'resume.pdf'}
+            onSaveReport={handleSaveReport}
+            onNewCheck={() => setShowResults(false)}
+            isSaving={isSaving}
+          />
+        )}
       </main>
+
+      <footer className="border-t border-line">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-sm text-ink-faint sm:px-6">
+          <span>ResumeOptim.AI</span>
+          <button type="button" onClick={() => setViewMode('roadmap')} className="hover:text-ink">
+            Product roadmap
+          </button>
+        </div>
+      </footer>
     </div>
   );
 }
