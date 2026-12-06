@@ -52,10 +52,22 @@ public class AIAnalysisRequest
 public class AIAnalysisResponse
 {
     public int Score { get; set; }
+    public List<RequirementAssessment> Requirements { get; set; } = new();
     public List<SuggestionDto> Suggestions { get; set; } = new();
     public List<string> KeywordMatches { get; set; } = new();
     public List<string> MissingKeywords { get; set; } = new();
     public Dictionary<string, object> Metadata { get; set; } = new();
+}
+
+// One requirement from the job description and how well the resume covers it.
+// The AI only classifies; the score itself is computed in code (see ScoreCalculator) so it is repeatable.
+public class RequirementAssessment
+{
+    public string Term { get; set; } = string.Empty;
+    // skill | experience | qualification | keyword
+    public string Category { get; set; } = string.Empty;
+    // match | partial | missing
+    public string Status { get; set; } = string.Empty;
 }
 
 public class CerebrasRequest
@@ -71,6 +83,9 @@ public class CerebrasRequest
 
     [JsonPropertyName("temperature")]
     public float Temperature { get; set; } = 0.3f;
+
+    [JsonPropertyName("seed")]
+    public int Seed { get; set; } = 42;
 
     [JsonPropertyName("response_format")]
     public ResponseFormat Format { get; set; } = new();

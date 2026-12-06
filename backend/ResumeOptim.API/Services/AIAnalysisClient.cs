@@ -30,11 +30,12 @@ public class AIAnalysisClient : IAIAnalysisClient
         3. **Qualifications** (20% weight): Certifications/degrees matching requirements
         4. **Keyword Optimization** (10% weight): Resume keyword density and placement
 
-        **Scoring Rules:**
-        - Start at 50 points (baseline)
-        - Add points for matches (max +50)
-        - Deduct points for missing requirements (max -50)
-        - Round final score to nearest integer
+        **Scoring:**
+        - Do NOT compute a score. Instead list every distinct requirement from the JD in "Requirements" and classify each one.
+        - Category: "skill" (tools, languages, technologies), "experience" (years/domain/seniority), "qualification" (degrees, certifications), or "keyword" (other JD terms).
+        - Status: "match" (present directly or as an equivalent), "partial" (closely related skill or lower level than asked), "missing" (genuinely absent).
+        - Be consistent: judge only what is written in the resume and the JD, and list requirements in the order they appear in the JD.
+        - Set "Score" to 0 (it is calculated by the server).
 
         **Keyword Matching Rules:**
         - Treat semantic equivalents as MATCHES, not mismatches. Examples:
@@ -54,12 +55,13 @@ public class AIAnalysisClient : IAIAnalysisClient
         2. Which ones are present in the resume (accounting for synonyms above)
         3. Which ones are genuinely missing
         4. The candidate's experience level vs JD requirement
-        Then compute the score.
+        Then classify each requirement.
 
         **Response Requirements:**
         - Return EXACTLY this JSON structure (no markdown, no commentary):
         {
-            "Score": 0-100,
+            "Score": 0,
+            "Requirements": [{ "Term": "JD requirement", "Category": "skill|experience|qualification|keyword", "Status": "match|partial|missing" }],
             "Suggestions": [{
                 "Type": "Critical|Moderate|Minor",
                 "Title": "Specific issue title",
@@ -80,7 +82,8 @@ public class AIAnalysisClient : IAIAnalysisClient
         var cerebrasRequest = new CerebrasRequest
         {
             Model = _options.Model,
-            Temperature = 0.1f,
+            Temperature = 0f,
+            Seed = 42,
             Messages = new List<ChatMessage>
         {
             new() { Role = "system", Content = SYSTEM_PROMPT },
@@ -134,15 +137,20 @@ public class AIAnalysisClient : IAIAnalysisClient
 
         var analysisJson = cerebrasResponse?.Choices[0].Message.Content;
 
+        AIAnalysisResponse result;
         try
         {
-            return JsonSerializer.Deserialize<AIAnalysisResponse>(analysisJson);
+            result = JsonSerializer.Deserialize<AIAnalysisResponse>(analysisJson)!;
         }
         catch (JsonException)
         {
             var results = JsonSerializer.Deserialize<List<AIAnalysisResponse>>(analysisJson);
-            return results?.FirstOrDefault()
+            result = results?.FirstOrDefault()
                 ?? throw new InvalidOperationException("Invalid response format from AI");
         }
+
+        // Same classification always gives the same score; fall back to the AI's own number only if it sent no requirements
+        result.Score = ScoreCalculator.Calculate(result.Requirements) ?? Math.Clamp(result.Score, 0, 100);
+        return result;
     }
 }

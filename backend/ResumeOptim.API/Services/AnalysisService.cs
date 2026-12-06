@@ -71,7 +71,14 @@ public class AnalysisService : IAnalysisService
                 AnalysisType = "full"
             };
 
-            var aiResponse = await _aiAnalysisClient.AnalyzeWithCerebras(aiRequest);
+            // Identical resume + job description always return the identical result (and skip the AI call)
+            var resultKey = GenerateResultCacheKey(resumeText, fileData.JobDescription);
+            var aiResponse = await _cacheService.GetAsync<AIAnalysisResponse>(resultKey);
+            if (aiResponse == null)
+            {
+                aiResponse = await _aiAnalysisClient.AnalyzeWithCerebras(aiRequest);
+                await _cacheService.SetAsync(resultKey, aiResponse, TimeSpan.FromDays(7));
+            }
 
             // 4. Cache job description keywords if not cached
             if (cachedKeywords == null && aiResponse.KeywordMatches.Any())
@@ -170,6 +177,15 @@ public class AnalysisService : IAnalysisService
             FileName = report.UploadedFile.FileName,
             CreatedAt = report.CreatedAt
         }).ToList();
+    }
+
+    // v2 = prompt/scoring version; bump it to invalidate cached results when the scoring changes
+    private static string GenerateResultCacheKey(string resumeText, string jobDescription)
+    {
+        static string Norm(string t) => string.Join(' ', t.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var bytes = System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(Norm(resumeText) + "\n---\n" + Norm(jobDescription)));
+        return $"analysis_v2_{Convert.ToHexString(bytes)}";
     }
 
     private string GenerateJobDescriptionCacheKey(string jobDescription)
