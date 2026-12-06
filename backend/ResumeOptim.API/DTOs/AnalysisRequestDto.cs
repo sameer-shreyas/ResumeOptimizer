@@ -68,6 +68,8 @@ public class RequirementAssessment
     public string Category { get; set; } = string.Empty;
     // match | partial | missing
     public string Status { get; set; } = string.Empty;
+    // Abbreviations / spelling variants of Term (e.g. "k8s" for "Kubernetes"), used for the literal check in code
+    public List<string> Aliases { get; set; } = new();
 }
 
 public class CerebrasRequest

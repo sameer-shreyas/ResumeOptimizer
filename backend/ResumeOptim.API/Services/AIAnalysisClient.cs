@@ -61,7 +61,7 @@ public class AIAnalysisClient : IAIAnalysisClient
         - Return EXACTLY this JSON structure (no markdown, no commentary):
         {
             "Score": 0,
-            "Requirements": [{ "Term": "JD requirement", "Category": "skill|experience|qualification|keyword", "Status": "match|partial|missing" }],
+            "Requirements": [{ "Term": "JD requirement", "Category": "skill|experience|qualification|keyword", "Status": "match|partial|missing", "Aliases": ["abbreviations or spelling variants of the term, max 4"] }],
             "Suggestions": [{
                 "Type": "Critical|Moderate|Minor",
                 "Title": "Specific issue title",
@@ -150,6 +150,7 @@ public class AIAnalysisClient : IAIAnalysisClient
         }
 
         // Same classification always gives the same score; fall back to the AI's own number only if it sent no requirements
+        RequirementVerifier.Apply(result, request.ResumeText);
         result.Score = ScoreCalculator.Calculate(result.Requirements) ?? Math.Clamp(result.Score, 0, 100);
         return result;
     }
